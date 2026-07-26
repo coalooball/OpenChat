@@ -1,11 +1,19 @@
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Check, Clipboard, RotateCcw } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Clipboard, RotateCcw } from 'lucide-react';
 import AppLogo from './AppLogo';
 
-export default function Message({ message, isLast, generating, onRegenerate }) {
+export default function Message({
+  message,
+  generating,
+  interactionDisabled,
+  onRegenerate,
+  onVariantChange,
+}) {
   const [copied, setCopied] = useState(false);
+  const variants = message.variants ?? [];
+  const variantIndex = variants.findIndex((variant) => variant.id === message.activeVariantId);
 
   const copy = async () => {
     await navigator.clipboard.writeText(message.content);
@@ -39,10 +47,36 @@ export default function Message({ message, isLast, generating, onRegenerate }) {
             <button onClick={copy} title="复制回答">
               {copied ? <Check size={15} /> : <Clipboard size={15} />}
             </button>
-            {isLast && (
-              <button onClick={onRegenerate} title="重新生成">
-                <RotateCcw size={15} />
-              </button>
+            <button
+              disabled={interactionDisabled}
+              onClick={() => onRegenerate(message.id)}
+              title="重新生成"
+              aria-label="重新生成回答"
+            >
+              <RotateCcw size={15} />
+            </button>
+            {variants.length > 1 && (
+              <div className="response-pagination" aria-label="回答版本">
+                <button
+                  disabled={interactionDisabled || variantIndex <= 0}
+                  onClick={() => onVariantChange(message.id, variants[variantIndex - 1].id)}
+                  title="上一个回答"
+                  aria-label="上一个回答"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <span>
+                  {variantIndex + 1} / {variants.length}
+                </span>
+                <button
+                  disabled={interactionDisabled || variantIndex >= variants.length - 1}
+                  onClick={() => onVariantChange(message.id, variants[variantIndex + 1].id)}
+                  title="下一个回答"
+                  aria-label="下一个回答"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
             )}
           </div>
         )}

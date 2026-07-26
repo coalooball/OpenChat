@@ -46,6 +46,42 @@ export function createId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function normalizeMessage(message) {
+  if (message?.role !== 'assistant') return message;
+
+  const legacyContent = typeof message.content === 'string' ? message.content : '';
+  const variants = Array.isArray(message.variants)
+    ? message.variants.filter(
+        (variant) =>
+          variant &&
+          typeof variant.id === 'string' &&
+          variant.id.trim() &&
+          typeof variant.content === 'string',
+      )
+    : [];
+  const normalizedVariants = variants.length
+    ? variants.map(({ id, content }) => ({ id, content }))
+    : [{ id: message.id, content: legacyContent }];
+  const activeVariant =
+    normalizedVariants.find((variant) => variant.id === message.activeVariantId) ??
+    normalizedVariants.at(-1);
+
+  return {
+    ...message,
+    content: activeVariant.content,
+    variants: normalizedVariants,
+    activeVariantId: activeVariant.id,
+  };
+}
+
+export function normalizeMessages(messages) {
+  return Array.isArray(messages) ? messages.map(normalizeMessage) : [];
+}
+
+export function toRequestMessages(messages) {
+  return normalizeMessages(messages).map(({ role, content }) => ({ role, content }));
+}
+
 export function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -60,7 +96,13 @@ export function loadState() {
             ? conversation.reasoningEffort
             : DEFAULT_REASONING_EFFORT;
 
-          return { ...conversation, model, reasoningEffort, pinned: conversation.pinned === true };
+          return {
+            ...conversation,
+            model,
+            reasoningEffort,
+            pinned: conversation.pinned === true,
+            messages: normalizeMessages(conversation.messages),
+          };
         }),
       };
     }

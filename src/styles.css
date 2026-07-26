@@ -1048,6 +1048,29 @@ input:focus-visible {
   background: var(--surface-hover);
 }
 
+.message-actions button:disabled {
+  color: var(--border-strong);
+  background: transparent;
+  cursor: default;
+}
+
+.response-pagination {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 30px;
+  white-space: nowrap;
+}
+
+.response-pagination span {
+  min-width: 34px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .thinking {
   display: inline-flex;
   align-items: center;

@@ -15,6 +15,8 @@ import {
   createId,
   loadState,
   makeTitle,
+  normalizeMessages,
+  toRequestMessages,
 } from './config/chat';
 
 export default function App() {
@@ -29,6 +31,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [generatingMessageId, setGeneratingMessageId] = useState(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [persistenceReady, setPersistenceReady] = useState(false);
@@ -61,7 +64,10 @@ export default function App() {
 
     const hydrateConversations = async () => {
       try {
-        const storedConversations = await fetchConversations();
+        const storedConversations = (await fetchConversations()).map((conversation) => ({
+          ...conversation,
+          messages: normalizeMessages(conversation.messages),
+        }));
         if (cancelled) return;
 
         if (storedConversations.length > 0) {
@@ -186,15 +192,62 @@ export default function App() {
     );
   };
 
-  const streamReply = async (conversationId, history, requestModel, requestReasoningEffort) => {
-    const assistantId = createId('assistant');
+  const streamReply = async (
+    conversationId,
+    history,
+    requestModel,
+    requestReasoningEffort,
+    targetAssistantId = null,
+  ) => {
+    const assistantId = targetAssistantId ?? createId('assistant');
+    const variantId = createId('response');
     const controller = new AbortController();
     abortRef.current = controller;
     setGenerating(true);
+    setGeneratingMessageId(assistantId);
     updateConversation(conversationId, (conversation) => ({
       ...conversation,
-      messages: [...conversation.messages, { id: assistantId, role: 'assistant', content: '' }],
+      messages: targetAssistantId
+        ? conversation.messages.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  content: '',
+                  variants: [...message.variants, { id: variantId, content: '' }],
+                  activeVariantId: variantId,
+                }
+              : message,
+          )
+        : [
+            ...conversation.messages,
+            {
+              id: assistantId,
+              role: 'assistant',
+              content: '',
+              variants: [{ id: variantId, content: '' }],
+              activeVariantId: variantId,
+            },
+          ],
     }));
+
+    const updateVariant = (content) => {
+      updateConversation(conversationId, (conversation) => ({
+        ...conversation,
+        messages: conversation.messages.map((message) =>
+          message.id === assistantId
+            ? {
+                ...message,
+                content: message.activeVariantId === variantId ? content : message.content,
+                variants: message.variants.map((variant) =>
+                  variant.id === variantId ? { ...variant, content } : variant,
+                ),
+              }
+            : message,
+        ),
+      }));
+    };
+
+    let content = '';
 
     try {
       const response = await fetch('/api/chat', {
@@ -203,7 +256,7 @@ export default function App() {
         body: JSON.stringify({
           model: requestModel,
           reasoningEffort: requestReasoningEffort,
-          messages: history.map(({ role, content }) => ({ role, content })),
+          messages: toRequestMessages(history),
         }),
         signal: controller.signal,
       });
@@ -215,33 +268,23 @@ export default function App() {
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let content = '';
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         content += decoder.decode(value, { stream: true });
-        updateConversation(conversationId, (conversation) => ({
-          ...conversation,
-          messages: conversation.messages.map((message) =>
-            message.id === assistantId ? { ...message, content } : message,
-          ),
-        }));
+        updateVariant(content);
       }
     } catch (error) {
-      if (error.name !== 'AbortError') {
-        updateConversation(conversationId, (conversation) => ({
-          ...conversation,
-          messages: conversation.messages.map((message) =>
-            message.id === assistantId
-              ? { ...message, content: error.message || '暂时无法连接到服务，请稍后再试。' }
-              : message,
-          ),
-        }));
+      if (error.name === 'AbortError' && !content) {
+        updateVariant('已停止生成。');
+      } else if (error.name !== 'AbortError') {
+        updateVariant(error.message || '暂时无法连接到服务，请稍后再试。');
       }
     } finally {
       abortRef.current = null;
       setGenerating(false);
+      setGeneratingMessageId(null);
     }
   };
 
@@ -285,24 +328,36 @@ export default function App() {
     streamReply(conversationId, history, requestModel, requestReasoningEffort);
   };
 
-  const regenerate = () => {
+  const regenerate = (assistantId) => {
     if (!activeConversation || generating) return;
-    const lastUserIndex = activeConversation.messages.findLastIndex(
-      (message) => message.role === 'user',
+    const assistantIndex = activeConversation.messages.findIndex(
+      (message) => message.id === assistantId && message.role === 'assistant',
     );
-    if (lastUserIndex < 0) return;
+    if (assistantIndex < 1 || activeConversation.messages[assistantIndex - 1].role !== 'user')
+      return;
 
-    const history = activeConversation.messages.slice(0, lastUserIndex + 1);
-    autoFollowRef.current = true;
+    const history = activeConversation.messages.slice(0, assistantIndex);
+    autoFollowRef.current = false;
+    streamReply(activeConversation.id, history, activeModel, activeReasoningEffort, assistantId);
+  };
+
+  const selectResponseVariant = (assistantId, variantId) => {
+    if (!activeConversation || generating) return;
     updateConversation(activeConversation.id, (conversation) => ({
       ...conversation,
-      messages: history,
+      messages: conversation.messages.map((message) => {
+        if (message.id !== assistantId || message.role !== 'assistant') return message;
+        const variant = message.variants.find((item) => item.id === variantId);
+        return variant
+          ? { ...message, content: variant.content, activeVariantId: variant.id }
+          : message;
+      }),
     }));
-    streamReply(activeConversation.id, history, activeModel, activeReasoningEffort);
   };
 
   const startNew = () => {
     abortRef.current?.abort();
+    setGeneratingMessageId(null);
     autoFollowRef.current = true;
     setActiveId(null);
     setActiveQuestionId(null);
@@ -351,16 +406,26 @@ export default function App() {
           typeof message?.content === 'string' &&
           message.content.trim(),
       )
-      .map((message) => ({
-        id: createId(message.role),
-        role: message.role,
-        content: message.content.trim(),
-      }));
+      .map((message) => {
+        const id = createId(message.role);
+        const content = message.content.trim();
+        if (message.role === 'user') return { id, role: message.role, content };
+
+        const variantId = createId('response');
+        return {
+          id,
+          role: message.role,
+          content,
+          variants: [{ id: variantId, content }],
+          activeVariantId: variantId,
+        };
+      });
     if (importedMessages.length === 0) throw new Error('分享页面没有包含可导入的文字消息。');
 
     abortRef.current?.abort();
     autoFollowRef.current = true;
     setGenerating(false);
+    setGeneratingMessageId(null);
     setConversations((current) => [
       {
         id: conversationId,
@@ -480,13 +545,14 @@ export default function App() {
             <Welcome onSuggestion={sendMessage} />
           ) : (
             <div className="messages">
-              {messages.map((message, index) => (
+              {messages.map((message) => (
                 <Message
                   key={message.id}
                   message={message}
-                  isLast={index === messages.length - 1}
-                  generating={generating && index === messages.length - 1}
+                  generating={generating && message.id === generatingMessageId}
+                  interactionDisabled={generating}
                   onRegenerate={regenerate}
+                  onVariantChange={selectResponseVariant}
                 />
               ))}
             </div>
