@@ -1,5 +1,11 @@
 export const STORAGE_KEY = 'chatgpt-web-state-v1';
 export const THEME_STORAGE_KEY = 'chatgpt-web-theme';
+export const COMPACT_SETTINGS_STORAGE_KEY = 'chatgpt-web-compact-settings';
+export const DEFAULT_COMPACT_SETTINGS = Object.freeze({
+  triggerMode: 'turns',
+  turnThreshold: 12,
+  tokenThreshold: 32_000,
+});
 
 export const MODELS = [
   {
@@ -78,8 +84,37 @@ export function normalizeMessages(messages) {
   return Array.isArray(messages) ? messages.map(normalizeMessage) : [];
 }
 
+export function normalizeCompactSettings(settings) {
+  const turnThreshold = Number(settings?.turnThreshold);
+  const tokenThreshold = Number(settings?.tokenThreshold);
+  return {
+    triggerMode: settings?.triggerMode === 'tokens' ? 'tokens' : 'turns',
+    turnThreshold:
+      Number.isSafeInteger(turnThreshold) && turnThreshold >= 2 && turnThreshold <= 100
+        ? turnThreshold
+        : DEFAULT_COMPACT_SETTINGS.turnThreshold,
+    tokenThreshold:
+      Number.isSafeInteger(tokenThreshold) && tokenThreshold >= 1_000 && tokenThreshold <= 200_000
+        ? tokenThreshold
+        : DEFAULT_COMPACT_SETTINGS.tokenThreshold,
+  };
+}
+
+export function loadCompactSettings() {
+  try {
+    return normalizeCompactSettings(JSON.parse(localStorage.getItem(COMPACT_SETTINGS_STORAGE_KEY)));
+  } catch {
+    return { ...DEFAULT_COMPACT_SETTINGS };
+  }
+}
+
 export function toRequestMessages(messages) {
   return normalizeMessages(messages).map(({ role, content }) => ({ role, content }));
+}
+
+export function getCompactedMessageCount(conversation, history = conversation?.messages ?? []) {
+  const count = conversation?.contextSummary ? conversation.compactedMessageCount : 0;
+  return Number.isSafeInteger(count) && count >= 0 && count <= history.length ? count : 0;
 }
 
 export function loadState() {

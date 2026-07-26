@@ -8,6 +8,7 @@ import {
   Menu,
   PanelLeftOpen,
 } from 'lucide-react';
+import CompactMenu from './CompactMenu';
 import {
   DEFAULT_REASONING_EFFORT,
   MODELS,
@@ -19,6 +20,12 @@ export default function ChatHeader({
   activeModel,
   activeReasoningEffort,
   sourceUrl,
+  compactMenuOpen,
+  compactSettings,
+  compacting,
+  compactDisabled,
+  messageCount,
+  compactedMessageCount,
   modelMenuOpen,
   sidebarCollapsed,
   onOpenSidebar,
@@ -26,6 +33,9 @@ export default function ChatHeader({
   onModelMenuOpenChange,
   onModelChange,
   onReasoningEffortChange,
+  onCompactMenuOpenChange,
+  onCompactSettingsChange,
+  onCompact,
   onStartNew,
 }) {
   const modelPickerRef = useRef(null);
@@ -123,6 +133,17 @@ export default function ChatHeader({
         </div>
       </div>
       <div className="header-actions">
+        <CompactMenu
+          open={compactMenuOpen}
+          onOpenChange={onCompactMenuOpenChange}
+          settings={compactSettings}
+          onSettingsChange={onCompactSettingsChange}
+          onCompact={onCompact}
+          compacting={compacting}
+          disabled={compactDisabled}
+          messageCount={messageCount}
+          compactedMessageCount={compactedMessageCount}
+        />
         {sourceUrl && (
           <a
             className="icon-button source-link"

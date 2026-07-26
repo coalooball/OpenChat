@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, FileText, Mic, Paperclip, Square, X } from 'lucide-react';
 
-export default function Composer({ value, onChange, onSend, onStop, generating }) {
+export default function Composer({
+  value,
+  onChange,
+  onSend,
+  onStop,
+  generating,
+  contextNotice,
+  onDismissContextNotice,
+}) {
   const textareaRef = useRef(null);
   const fileRef = useRef(null);
   const [attachment, setAttachment] = useState(null);
@@ -48,6 +56,14 @@ export default function Composer({ value, onChange, onSend, onStop, generating }
 
   return (
     <div className="composer-area">
+      {contextNotice && (
+        <div className="context-notice" role="status">
+          <span>{contextNotice}</span>
+          <button onClick={onDismissContextNotice} title="关闭提示" aria-label="关闭提示">
+            <X size={14} />
+          </button>
+        </div>
+      )}
       {attachment && (
         <div className="attachment-chip">
           <FileText size={16} />

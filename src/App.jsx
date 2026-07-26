@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchConversations, persistConversations } from './api/conversations';
+import {
+  compactConversationContext,
+  fetchConversations,
+  persistConversations,
+} from './api/conversations';
 import ChatHeader from './components/ChatHeader';
 import Composer from './components/Composer';
 import ConversationOutline from './components/ConversationOutline';
@@ -10,11 +14,15 @@ import Welcome from './components/Welcome';
 import {
   DEFAULT_MODEL,
   DEFAULT_REASONING_EFFORT,
+  COMPACT_SETTINGS_STORAGE_KEY,
   STORAGE_KEY,
   THEME_STORAGE_KEY,
   createId,
+  getCompactedMessageCount,
+  loadCompactSettings,
   loadState,
   makeTitle,
+  normalizeCompactSettings,
   normalizeMessages,
   toRequestMessages,
 } from './config/chat';
@@ -27,17 +35,22 @@ export default function App() {
   const [draftModel, setDraftModel] = useState(DEFAULT_MODEL);
   const [draftReasoningEffort, setDraftReasoningEffort] = useState(DEFAULT_REASONING_EFFORT);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [compactMenuOpen, setCompactMenuOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+  const [contextNotice, setContextNotice] = useState('');
   const [generatingMessageId, setGeneratingMessageId] = useState(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [activeQuestionId, setActiveQuestionId] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || 'light');
+  const [compactSettings, setCompactSettings] = useState(loadCompactSettings);
   const abortRef = useRef(null);
+  const compactAbortRef = useRef(null);
   const scrollerRef = useRef(null);
   const autoFollowRef = useRef(true);
   const persistenceQueueRef = useRef(Promise.resolve());
@@ -49,6 +62,7 @@ export default function App() {
   const messages = activeConversation?.messages ?? [];
   const activeModel = activeConversation?.model ?? draftModel;
   const activeReasoningEffort = activeConversation?.reasoningEffort ?? draftReasoningEffort;
+  const activeCompactedMessageCount = getCompactedMessageCount(activeConversation);
   const questions = useMemo(
     () => messages.filter((message) => message.role === 'user'),
     [messages],
@@ -133,6 +147,10 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    localStorage.setItem(COMPACT_SETTINGS_STORAGE_KEY, JSON.stringify(compactSettings));
+  }, [compactSettings]);
+
+  useEffect(() => {
     const scroller = scrollerRef.current;
     if (scroller && autoFollowRef.current) {
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
@@ -192,12 +210,79 @@ export default function App() {
     );
   };
 
+  const compactHistory = async (conversation, history, force) => {
+    const compactedMessageCount = getCompactedMessageCount(conversation, history);
+    const controller = new AbortController();
+    compactAbortRef.current = controller;
+    const result = await compactConversationContext({
+      messages: toRequestMessages(history.slice(compactedMessageCount)),
+      contextSummary: conversation?.contextSummary ?? null,
+      model: conversation?.model ?? activeModel,
+      reasoningEffort: conversation?.reasoningEffort ?? activeReasoningEffort,
+      force,
+      ...compactSettings,
+      signal: controller.signal,
+    });
+
+    if (!result.compacted) {
+      return {
+        contextSummary: conversation?.contextSummary ?? null,
+        compactedMessageCount,
+        compacted: false,
+      };
+    }
+
+    const nextCompactedMessageCount = compactedMessageCount + result.coveredMessageCount;
+    const contextState = {
+      contextSummary: result.contextSummary,
+      compactedMessageCount: nextCompactedMessageCount,
+      compactedAt: result.compactedAt,
+      compacted: true,
+    };
+    updateConversation(conversation.id, (current) => ({ ...current, ...contextState }));
+    return contextState;
+  };
+
+  const compactActiveConversation = async () => {
+    if (generating || compacting) return;
+    if (
+      !activeConversation ||
+      !activeConversation.messages.some((message) => message.role === 'assistant')
+    ) {
+      setContextNotice('当前没有可压缩的完整会话轮次。');
+      return;
+    }
+    if (getCompactedMessageCount(activeConversation) >= activeConversation.messages.length) {
+      setContextNotice('当前上下文已经是最新的压缩状态。');
+      return;
+    }
+
+    setCompacting(true);
+    setContextNotice('');
+    try {
+      const result = await compactHistory(activeConversation, activeConversation.messages, true);
+      setContextNotice(
+        result.compacted
+          ? `上下文已压缩，共覆盖 ${result.compactedMessageCount} 条历史消息。`
+          : '当前没有可压缩的完整会话轮次。',
+      );
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        setContextNotice(error.message || '上下文压缩失败，请稍后重试。');
+      }
+    } finally {
+      compactAbortRef.current = null;
+      setCompacting(false);
+    }
+  };
+
   const streamReply = async (
     conversationId,
     history,
     requestModel,
     requestReasoningEffort,
     targetAssistantId = null,
+    contextState = null,
   ) => {
     const assistantId = targetAssistantId ?? createId('assistant');
     const variantId = createId('response');
@@ -250,13 +335,23 @@ export default function App() {
     let content = '';
 
     try {
+      let compactedMessageCount = getCompactedMessageCount(contextState, history);
+      let requestHistory = history.slice(compactedMessageCount);
+      let contextSummary = contextState?.contextSummary ?? null;
+      if (requestHistory.length === 0 || requestHistory.at(-1)?.role !== 'user') {
+        compactedMessageCount = 0;
+        requestHistory = history;
+        contextSummary = null;
+      }
+
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: requestModel,
           reasoningEffort: requestReasoningEffort,
-          messages: toRequestMessages(history),
+          messages: toRequestMessages(requestHistory),
+          contextSummary,
         }),
         signal: controller.signal,
       });
@@ -264,6 +359,17 @@ export default function App() {
       if (!response.ok || !response.body) {
         const payload = await response.json().catch(() => null);
         throw new Error(payload?.error || '服务暂时不可用');
+      }
+
+      const droppedMessages = Number(
+        response.headers.get('X-OpenChat-Context-Dropped-Messages') ?? 0,
+      );
+      const truncatedLatestMessage =
+        response.headers.get('X-OpenChat-Context-Truncated') === 'true';
+      if (truncatedLatestMessage) {
+        setContextNotice('最新消息超过上下文上限，模型收到的是保留首尾后的精简版本。');
+      } else if (droppedMessages > 0) {
+        setContextNotice(`上下文超限，已通过滑动窗口省略 ${droppedMessages} 条较早消息。`);
       }
 
       const reader = response.body.getReader();
@@ -288,13 +394,20 @@ export default function App() {
     }
   };
 
-  const sendMessage = (text) => {
-    if (!text.trim() || generating) return;
+  const sendMessage = async (text) => {
+    if (!text.trim() || generating || compacting) return;
+    if (text.trim().toLowerCase() === '/compact') {
+      setInput('');
+      await compactActiveConversation();
+      return;
+    }
+
     const userMessage = { id: createId('user'), role: 'user', content: text.trim() };
     const requestModel = activeModel;
     const requestReasoningEffort = activeReasoningEffort;
     let conversationId = activeConversation?.id;
     let history;
+    let contextState = activeConversation;
 
     autoFollowRef.current = true;
     setActiveQuestionId(userMessage.id);
@@ -325,11 +438,29 @@ export default function App() {
 
     setInput('');
     setSidebarOpen(false);
-    streamReply(conversationId, history, requestModel, requestReasoningEffort);
+    if (activeConversation) {
+      setCompacting(true);
+      try {
+        contextState = await compactHistory(activeConversation, history, false);
+        if (contextState.compacted) {
+          setContextNotice(
+            `已自动摘要上下文，共覆盖 ${contextState.compactedMessageCount} 条历史消息。`,
+          );
+        }
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        setContextNotice('自动摘要失败，本轮已改用受限滑动窗口。');
+      } finally {
+        compactAbortRef.current = null;
+        setCompacting(false);
+      }
+    }
+
+    streamReply(conversationId, history, requestModel, requestReasoningEffort, null, contextState);
   };
 
   const regenerate = (assistantId) => {
-    if (!activeConversation || generating) return;
+    if (!activeConversation || generating || compacting) return;
     const assistantIndex = activeConversation.messages.findIndex(
       (message) => message.id === assistantId && message.role === 'assistant',
     );
@@ -337,14 +468,43 @@ export default function App() {
       return;
 
     const history = activeConversation.messages.slice(0, assistantIndex);
+    const compactedMessageCount = getCompactedMessageCount(activeConversation);
+    const contextState =
+      assistantIndex <= compactedMessageCount
+        ? { contextSummary: null, compactedMessageCount: 0 }
+        : activeConversation;
+    if (assistantIndex <= compactedMessageCount) {
+      updateConversation(activeConversation.id, (conversation) => ({
+        ...conversation,
+        contextSummary: null,
+        compactedMessageCount: 0,
+        compactedAt: null,
+      }));
+      setContextNotice('旧回答已重新生成，先前摘要已失效。');
+    }
     autoFollowRef.current = false;
-    streamReply(activeConversation.id, history, activeModel, activeReasoningEffort, assistantId);
+    streamReply(
+      activeConversation.id,
+      history,
+      activeModel,
+      activeReasoningEffort,
+      assistantId,
+      contextState,
+    );
   };
 
   const selectResponseVariant = (assistantId, variantId) => {
-    if (!activeConversation || generating) return;
+    if (!activeConversation || generating || compacting) return;
+    const assistantIndex = activeConversation.messages.findIndex(
+      (message) => message.id === assistantId && message.role === 'assistant',
+    );
+    const invalidatesSummary =
+      assistantIndex >= 0 && assistantIndex < getCompactedMessageCount(activeConversation);
     updateConversation(activeConversation.id, (conversation) => ({
       ...conversation,
+      ...(invalidatesSummary
+        ? { contextSummary: null, compactedMessageCount: 0, compactedAt: null }
+        : {}),
       messages: conversation.messages.map((message) => {
         if (message.id !== assistantId || message.role !== 'assistant') return message;
         const variant = message.variants.find((item) => item.id === variantId);
@@ -353,15 +513,20 @@ export default function App() {
           : message;
       }),
     }));
+    if (invalidatesSummary) setContextNotice('旧回答分支已更改，先前摘要已失效。');
   };
 
   const startNew = () => {
     abortRef.current?.abort();
+    compactAbortRef.current?.abort();
     setGeneratingMessageId(null);
+    setCompacting(false);
     autoFollowRef.current = true;
     setActiveId(null);
     setActiveQuestionId(null);
     setOutlineOpen(false);
+    setCompactMenuOpen(false);
+    setContextNotice('');
     setInput('');
     setDraftModel(DEFAULT_MODEL);
     setDraftReasoningEffort(DEFAULT_REASONING_EFFORT);
@@ -370,15 +535,21 @@ export default function App() {
 
   const selectConversation = (id) => {
     abortRef.current?.abort();
+    compactAbortRef.current?.abort();
+    setCompacting(false);
     autoFollowRef.current = true;
     setActiveId(id);
     setOutlineOpen(false);
+    setCompactMenuOpen(false);
+    setContextNotice('');
     setSidebarOpen(false);
   };
 
   const deleteConversation = (id) => {
     if (id === activeId) {
       abortRef.current?.abort();
+      compactAbortRef.current?.abort();
+      setCompacting(false);
       setActiveId(null);
       setOutlineOpen(false);
     }
@@ -423,8 +594,10 @@ export default function App() {
     if (importedMessages.length === 0) throw new Error('分享页面没有包含可导入的文字消息。');
 
     abortRef.current?.abort();
+    compactAbortRef.current?.abort();
     autoFollowRef.current = true;
     setGenerating(false);
+    setCompacting(false);
     setGeneratingMessageId(null);
     setConversations((current) => [
       {
@@ -527,6 +700,12 @@ export default function App() {
           activeModel={activeModel}
           activeReasoningEffort={activeReasoningEffort}
           sourceUrl={activeConversation?.sourceUrl}
+          compactMenuOpen={compactMenuOpen}
+          compactSettings={compactSettings}
+          compacting={compacting}
+          compactDisabled={generating}
+          messageCount={messages.length}
+          compactedMessageCount={activeCompactedMessageCount}
           modelMenuOpen={modelMenuOpen}
           sidebarCollapsed={sidebarCollapsed}
           onOpenSidebar={() => setSidebarOpen(true)}
@@ -534,6 +713,11 @@ export default function App() {
           onModelMenuOpenChange={setModelMenuOpen}
           onModelChange={changeModel}
           onReasoningEffortChange={changeReasoningEffort}
+          onCompactMenuOpenChange={setCompactMenuOpen}
+          onCompactSettingsChange={(settings) =>
+            setCompactSettings(normalizeCompactSettings(settings))
+          }
+          onCompact={compactActiveConversation}
           onStartNew={startNew}
         />
 
@@ -550,7 +734,7 @@ export default function App() {
                   key={message.id}
                   message={message}
                   generating={generating && message.id === generatingMessageId}
-                  interactionDisabled={generating}
+                  interactionDisabled={generating || compacting}
                   onRegenerate={regenerate}
                   onVariantChange={selectResponseVariant}
                 />
@@ -571,8 +755,13 @@ export default function App() {
           value={input}
           onChange={setInput}
           onSend={sendMessage}
-          onStop={() => abortRef.current?.abort()}
-          generating={generating}
+          onStop={() => {
+            abortRef.current?.abort();
+            compactAbortRef.current?.abort();
+          }}
+          generating={generating || compacting}
+          contextNotice={contextNotice}
+          onDismissContextNotice={() => setContextNotice('')}
         />
       </main>
 

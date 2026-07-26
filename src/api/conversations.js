@@ -24,3 +24,14 @@ export async function persistConversations(conversations) {
 
   return readResponse(response, '无法将对话保存到数据库。');
 }
+
+export async function compactConversationContext({ signal, ...payload }) {
+  const response = await fetch('/api/context/compact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  return readResponse(response, '无法压缩当前对话的上下文。');
+}

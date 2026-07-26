@@ -36,15 +36,32 @@ cp .env.example .env
 OPENAI_API_KEY=your_api_key_here
 OPENAI_BASE_URL=https://code.nextcloud.games
 PORT=3001
+OPENCHAT_CONTEXT_TOKEN_BUDGET=64000
+OPENCHAT_RECENT_TURNS_TO_KEEP=4
+OPENCHAT_SUMMARY_CHUNK_TOKEN_BUDGET=48000
 ```
 
 - `OPENAI_API_KEY`：必填，用于请求模型服务。
 - `OPENAI_BASE_URL`：Codex Responses API 兼容服务地址。服务端会按照
   `server/responses-client.js` 中的内置模板构建请求，并请求 `/responses` 接口。
 - `PORT`：Express 服务端口，默认值为 `3001`。
+- `OPENCHAT_CONTEXT_TOKEN_BUDGET`：每次发送给模型的输入预算，默认 `64000`。
+- `OPENCHAT_RECENT_TURNS_TO_KEEP`：自动摘要时保留的最近完整轮次，默认 `4`。
+- `OPENCHAT_SUMMARY_CHUNK_TOKEN_BUDGET`：单次摘要使用的估算输入预算，默认
+  `48000`。
 
 如果导入 ChatGPT 分享链接需要代理，可以另外设置 `HTTPS_PROXY` 或
 `HTTP_PROXY`。
+
+## 上下文压缩
+
+聊天头部的压缩菜单支持按未压缩轮次或估算 Token 数自动触发摘要，默认阈值为
+12 轮。设置保存在当前浏览器中。也可以点击“立即压缩”，或在输入框发送
+`/compact` 手动压缩当前会话。
+
+摘要只替代后续模型请求中的早期上下文，完整聊天记录仍会保留。每次请求还会受到
+服务端输入预算约束；超出预算时自动使用最近消息滑动窗口，Provider 仍报告上下文
+超限时会进一步缩小窗口并重试。
 
 ## 开发环境启动
 
