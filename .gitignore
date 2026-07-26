@@ -3,3 +3,6 @@ dist
 .DS_Store
 *.log
 .env
+openchat.sqlite
+openchat.sqlite-wal
+openchat.sqlite-shm

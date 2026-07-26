@@ -3,6 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ChatGptImportError, fetchSharedConversation } from './chatgpt-import.js';
 import {
+  ConversationValidationError,
+  DEFAULT_DATABASE_PATH,
+  createConversationStore,
+} from './database.js';
+import {
   createResponsesBody,
   createResponsesUrl,
   extractResponseText,
@@ -18,9 +23,12 @@ import {
 const app = express();
 const port = Number(process.env.PORT) || 3001;
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const conversationStore = createConversationStore(
+  process.env.OPENCHAT_DATABASE_PATH || DEFAULT_DATABASE_PATH,
+);
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 app.get('/api/health', (_request, response) => {
   response.json({
@@ -29,9 +37,28 @@ app.get('/api/health', (_request, response) => {
     provider: 'OpenAI',
     wireApi: 'responses',
     configured: Boolean(process.env.OPENAI_API_KEY),
+    storage: 'sqlite',
     models: SUPPORTED_MODELS,
     reasoningEfforts: REASONING_EFFORTS,
   });
+});
+
+app.get('/api/conversations', (_request, response) => {
+  response.json({ conversations: conversationStore.listConversations() });
+});
+
+app.put('/api/conversations', (request, response) => {
+  try {
+    const count = conversationStore.replaceConversations(request.body?.conversations);
+    response.json({ ok: true, count });
+  } catch (error) {
+    if (error instanceof ConversationValidationError) {
+      return response.status(400).json({ error: error.message });
+    }
+
+    console.error('Conversation persistence failed:', error);
+    return response.status(500).json({ error: '保存对话时发生未知错误。' });
+  }
 });
 
 app.post('/api/import/chatgpt', async (request, response) => {
@@ -186,9 +213,24 @@ if (process.env.NODE_ENV === 'production') {
   });
 }
 
-const server = app.listen(port, () => {
+let conversationStoreOpen = true;
+const closeConversationStore = () => {
+  if (!conversationStoreOpen) return;
+  conversationStoreOpen = false;
+  conversationStore.close();
+};
+
+const server = app.listen(port, (error) => {
+  if (error) {
+    console.error(`ChatGPT Web API failed to listen on port ${port}:`, error.message);
+    closeConversationStore();
+    process.exitCode = 1;
+    return;
+  }
+
   console.log(`ChatGPT Web API listening on http://localhost:${port}`);
 });
 server.ref();
+server.on('close', closeConversationStore);
 
-export { app, server };
+export { app, conversationStore, server };

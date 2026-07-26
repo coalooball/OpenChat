@@ -249,6 +249,10 @@ input:focus-visible {
   font-weight: 600;
 }
 
+.history-section + .history-section {
+  margin-top: 18px;
+}
+
 .history-empty {
   margin: 8px 10px;
   color: var(--faint);
@@ -282,10 +286,23 @@ input:focus-visible {
 }
 
 .history-select span:not(.history-dot) {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.history-pin {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  color: var(--faint);
+}
+
+.history-row:hover .history-pin,
+.history-row.active .history-pin {
+  color: var(--muted);
 }
 
 .history-dot {
@@ -1483,6 +1500,10 @@ input:focus-visible {
   .sidebar.collapsed .profile-button {
     flex: 1;
     padding: 6px;
+  }
+
+  .sidebar .history-menu-button {
+    display: inline-flex;
   }
 
   .sidebar-backdrop {

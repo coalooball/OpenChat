@@ -6,6 +6,8 @@ import {
   Moon,
   PanelLeftClose,
   Pencil,
+  Pin,
+  PinOff,
   Search,
   Sun,
   Trash2,
@@ -26,6 +28,7 @@ export default function Sidebar({
   onImport,
   onSelect,
   onSearchToggle,
+  onPin,
   onRename,
   onDelete,
   onThemeToggle,
@@ -43,6 +46,10 @@ export default function Sidebar({
   const filtered = conversations.filter((item) =>
     item.title.toLowerCase().includes(query.toLowerCase()),
   );
+  const historySections = [
+    { id: 'pinned', label: '已置顶', items: filtered.filter((item) => item.pinned) },
+    { id: 'recent', label: '对话', items: filtered.filter((item) => !item.pinned) },
+  ].filter((section) => section.items.length > 0);
 
   const submitRename = (conversation) => {
     const title = draftTitle.trim();
@@ -107,65 +114,85 @@ export default function Sidebar({
         )}
 
         <div className="history-list">
-          {!collapsed && <div className="history-label">对话</div>}
           {!collapsed && filtered.length === 0 && (
             <p className="history-empty">{query ? '没有匹配的对话' : '新对话会出现在这里'}</p>
           )}
-          {filtered.map((conversation) => (
-            <div
-              className={`history-row ${conversation.id === activeId ? 'active' : ''}`}
-              key={conversation.id}
-            >
-              {editingId === conversation.id ? (
-                <input
-                  className="rename-input"
-                  value={draftTitle}
-                  autoFocus
-                  onChange={(event) => setDraftTitle(event.target.value)}
-                  onBlur={() => submitRename(conversation)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') submitRename(conversation);
-                    if (event.key === 'Escape') setEditingId(null);
-                  }}
-                />
-              ) : (
-                <button className="history-select" onClick={() => onSelect(conversation.id)}>
-                  {collapsed && <span className="history-dot" />}
-                  {!collapsed && <span>{conversation.title}</span>}
-                </button>
-              )}
-              {!collapsed && editingId !== conversation.id && (
-                <button
-                  className="history-menu-button"
-                  onClick={() => setMenuId(menuId === conversation.id ? null : conversation.id)}
-                  title="对话操作"
+          {historySections.map((section) => (
+            <section className="history-section" key={section.id} aria-label={section.label}>
+              {!collapsed && <div className="history-label">{section.label}</div>}
+              {section.items.map((conversation) => (
+                <div
+                  className={`history-row ${conversation.id === activeId ? 'active' : ''}`}
+                  key={conversation.id}
                 >
-                  <Ellipsis size={17} />
-                </button>
-              )}
-              {menuId === conversation.id && (
-                <div className="history-menu">
-                  <button
-                    onClick={() => {
-                      setDraftTitle(conversation.title);
-                      setEditingId(conversation.id);
-                      setMenuId(null);
-                    }}
-                  >
-                    <Pencil size={15} /> 重命名
-                  </button>
-                  <button
-                    onClick={() => {
-                      onDelete(conversation.id);
-                      setMenuId(null);
-                    }}
-                    className="danger"
-                  >
-                    <Trash2 size={15} /> 删除
-                  </button>
+                  {editingId === conversation.id ? (
+                    <input
+                      className="rename-input"
+                      value={draftTitle}
+                      autoFocus
+                      onChange={(event) => setDraftTitle(event.target.value)}
+                      onBlur={() => submitRename(conversation)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') submitRename(conversation);
+                        if (event.key === 'Escape') setEditingId(null);
+                      }}
+                    />
+                  ) : (
+                    <button className="history-select" onClick={() => onSelect(conversation.id)}>
+                      {collapsed && <span className="history-dot" />}
+                      {!collapsed && (
+                        <>
+                          <span>{conversation.title}</span>
+                          {conversation.pinned && (
+                            <Pin className="history-pin" size={12} aria-label="已置顶" />
+                          )}
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {!collapsed && editingId !== conversation.id && (
+                    <button
+                      className="history-menu-button"
+                      onClick={() => setMenuId(menuId === conversation.id ? null : conversation.id)}
+                      title="对话操作"
+                    >
+                      <Ellipsis size={17} />
+                    </button>
+                  )}
+                  {menuId === conversation.id && (
+                    <div className="history-menu">
+                      <button
+                        onClick={() => {
+                          onPin(conversation.id, !conversation.pinned);
+                          setMenuId(null);
+                        }}
+                      >
+                        {conversation.pinned ? <PinOff size={15} /> : <Pin size={15} />}
+                        {conversation.pinned ? '取消置顶' : '置顶'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setDraftTitle(conversation.title);
+                          setEditingId(conversation.id);
+                          setMenuId(null);
+                        }}
+                      >
+                        <Pencil size={15} /> 重命名
+                      </button>
+                      <button
+                        onClick={() => {
+                          onDelete(conversation.id);
+                          setMenuId(null);
+                        }}
+                        className="danger"
+                      >
+                        <Trash2 size={15} /> 删除
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              ))}
+            </section>
           ))}
         </div>
 

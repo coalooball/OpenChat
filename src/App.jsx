@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchConversations, persistConversations } from './api/conversations';
 import ChatHeader from './components/ChatHeader';
 import Composer from './components/Composer';
 import ConversationOutline from './components/ConversationOutline';
@@ -30,11 +31,15 @@ export default function App() {
   const [generating, setGenerating] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [persistenceReady, setPersistenceReady] = useState(false);
   const [activeQuestionId, setActiveQuestionId] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || 'light');
   const abortRef = useRef(null);
   const scrollerRef = useRef(null);
   const autoFollowRef = useRef(true);
+  const persistenceQueueRef = useRef(Promise.resolve());
+  const persistenceTimerRef = useRef(null);
+  const latestConversationsRef = useRef(conversations);
   const closeImportDialog = useCallback(() => setImportDialogOpen(false), []);
 
   const activeConversation = conversations.find((item) => item.id === activeId) ?? null;
@@ -50,6 +55,71 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ conversations, activeId }));
   }, [conversations, activeId]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const hydrateConversations = async () => {
+      try {
+        const storedConversations = await fetchConversations();
+        if (cancelled) return;
+
+        if (storedConversations.length > 0) {
+          setConversations(storedConversations);
+          setActiveId((current) =>
+            storedConversations.some((conversation) => conversation.id === current)
+              ? current
+              : storedConversations[0].id,
+          );
+        } else if (initialState.conversations.length > 0) {
+          await persistConversations(initialState.conversations);
+        }
+      } catch (error) {
+        console.error('Conversation hydration failed:', error);
+      } finally {
+        if (!cancelled) setPersistenceReady(true);
+      }
+    };
+
+    hydrateConversations();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialState]);
+
+  useEffect(() => {
+    latestConversationsRef.current = conversations;
+    if (!persistenceReady) return undefined;
+
+    if (persistenceTimerRef.current !== null) {
+      if (generating) return undefined;
+      window.clearTimeout(persistenceTimerRef.current);
+    }
+
+    persistenceTimerRef.current = window.setTimeout(
+      () => {
+        persistenceTimerRef.current = null;
+        persistenceQueueRef.current = persistenceQueueRef.current
+          .catch(() => undefined)
+          .then(() => persistConversations(latestConversationsRef.current))
+          .catch((error) => {
+            console.error('Conversation persistence failed:', error);
+          });
+      },
+      generating ? 800 : 0,
+    );
+
+    return undefined;
+  }, [conversations, generating, persistenceReady]);
+
+  useEffect(
+    () => () => {
+      if (persistenceTimerRef.current !== null) {
+        window.clearTimeout(persistenceTimerRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -369,6 +439,13 @@ export default function App() {
         }}
         onSelect={selectConversation}
         onSearchToggle={() => setSearchOpen((value) => !value)}
+        onPin={(id, pinned) =>
+          setConversations((current) =>
+            current.map((conversation) =>
+              conversation.id === id ? { ...conversation, pinned } : conversation,
+            ),
+          )
+        }
         onRename={(id, title) =>
           setConversations((current) =>
             current.map((conversation) =>

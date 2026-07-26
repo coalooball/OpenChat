@@ -60,7 +60,7 @@ export function loadState() {
             ? conversation.reasoningEffort
             : DEFAULT_REASONING_EFFORT;
 
-          return { ...conversation, model, reasoningEffort };
+          return { ...conversation, model, reasoningEffort, pinned: conversation.pinned === true };
         }),
       };
     }

@@ -24,13 +24,18 @@ test('creates the Responses endpoint from the configured base URL', () => {
   );
 });
 
-test('uses the model and reasoning effort selected by the conversation', () => {
-  const body = createResponsesBody([{ role: 'user', content: '你好' }], 'gpt-5.6-luna', 'high');
+test('preserves the full ordered context with the selected model and reasoning effort', () => {
+  const messages = [
+    { role: 'user', content: '我的项目代号是 Atlas。' },
+    { role: 'assistant', content: '我会在当前对话中记住。' },
+    { role: 'user', content: '项目代号是什么？' },
+  ];
+  const body = createResponsesBody(messages, 'gpt-5.6-luna', 'high');
 
   assert.deepEqual(body, {
     model: 'gpt-5.6-luna',
     reasoning: { effort: 'high' },
-    input: [{ role: 'user', content: '你好' }],
+    input: messages,
     stream: true,
   });
 });
