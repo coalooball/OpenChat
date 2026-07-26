@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Ellipsis,
+  Link2,
   MessageSquarePlus,
   Moon,
   PanelLeftClose,
@@ -22,6 +23,7 @@ export default function Sidebar({
   onClose,
   onCollapse,
   onNew,
+  onImport,
   onSelect,
   onSearchToggle,
   onRename,
@@ -75,6 +77,10 @@ export default function Sidebar({
           <button className="sidebar-action" onClick={onNew} title="新对话">
             <MessageSquarePlus size={18} />
             {!collapsed && <span>新对话</span>}
+          </button>
+          <button className="sidebar-action" onClick={onImport} title="导入 ChatGPT 对话">
+            <Link2 size={18} />
+            {!collapsed && <span>导入对话</span>}
           </button>
           <button className="sidebar-action" onClick={onSearchToggle} title="搜索对话">
             <Search size={18} />

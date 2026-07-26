@@ -19,11 +19,13 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "undici": "^7.29.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.4.1",
     "concurrently": "^9.1.2",
+    "playwright-core": "^1.55.0",
     "prettier": "^3.9.6",
     "vite": "^6.3.5"
   }

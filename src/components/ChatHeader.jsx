@@ -1,4 +1,13 @@
-import { Archive, Check, ChevronDown, Gauge, Menu, PanelLeftOpen } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import {
+  Archive,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  Gauge,
+  Menu,
+  PanelLeftOpen,
+} from 'lucide-react';
 import {
   DEFAULT_REASONING_EFFORT,
   MODELS,
@@ -9,15 +18,41 @@ import {
 export default function ChatHeader({
   activeModel,
   activeReasoningEffort,
+  sourceUrl,
   modelMenuOpen,
   sidebarCollapsed,
   onOpenSidebar,
   onExpandSidebar,
-  onToggleModelMenu,
+  onModelMenuOpenChange,
   onModelChange,
   onReasoningEffortChange,
   onStartNew,
 }) {
+  const modelPickerRef = useRef(null);
+  const modelTriggerRef = useRef(null);
+
+  useEffect(() => {
+    if (!modelMenuOpen) return undefined;
+
+    const closeOnOutsideClick = (event) => {
+      if (!modelPickerRef.current?.contains(event.target)) {
+        onModelMenuOpenChange(false);
+      }
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return;
+      onModelMenuOpenChange(false);
+      modelTriggerRef.current?.focus();
+    };
+
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [modelMenuOpen, onModelMenuOpenChange]);
+
   return (
     <header className="chat-header">
       <div className="header-leading">
@@ -29,8 +64,13 @@ export default function ChatHeader({
             <PanelLeftOpen size={20} />
           </button>
         )}
-        <div className="model-picker">
-          <button onClick={onToggleModelMenu}>
+        <div ref={modelPickerRef} className="model-picker">
+          <button
+            ref={modelTriggerRef}
+            onClick={() => onModelMenuOpenChange(!modelMenuOpen)}
+            aria-haspopup="true"
+            aria-expanded={modelMenuOpen}
+          >
             <span>{MODELS.find((item) => item.id === activeModel)?.label ?? activeModel}</span>
             <ChevronDown size={16} />
           </button>
@@ -46,7 +86,7 @@ export default function ChatHeader({
                     <span>
                       <span className="model-title">
                         <strong>{item.label}</strong>
-                        {item.current && <em>Current</em>}
+                        {item.id === activeModel && <em>Current</em>}
                       </span>
                       <small>{item.description}</small>
                     </span>
@@ -82,10 +122,23 @@ export default function ChatHeader({
           )}
         </div>
       </div>
-      <button className="temporary-button" onClick={onStartNew} title="临时对话">
-        <Archive size={17} />
-        <span>临时对话</span>
-      </button>
+      <div className="header-actions">
+        {sourceUrl && (
+          <a
+            className="icon-button source-link"
+            href={sourceUrl}
+            target="_blank"
+            rel="noreferrer"
+            title="打开原始分享链接"
+          >
+            <ExternalLink size={18} />
+          </a>
+        )}
+        <button className="temporary-button" onClick={onStartNew} title="临时对话">
+          <Archive size={17} />
+          <span>临时对话</span>
+        </button>
+      </div>
     </header>
   );
 }

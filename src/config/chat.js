@@ -6,7 +6,6 @@ export const MODELS = [
     id: 'gpt-5.6-sol',
     label: 'gpt-5.6-sol',
     description: 'Latest frontier agentic coding model.',
-    current: true,
   },
   {
     id: 'gpt-5.6-terra',

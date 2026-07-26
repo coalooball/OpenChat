@@ -476,6 +476,16 @@ input:focus-visible {
   gap: 7px;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.source-link {
+  text-decoration: none;
+}
+
 .model-picker {
   position: relative;
 }
@@ -1201,6 +1211,198 @@ input:focus-visible {
   text-align: center;
 }
 
+.import-layer {
+  position: fixed;
+  z-index: 80;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 42%);
+}
+
+.import-dialog {
+  width: min(100%, 460px);
+  overflow: hidden;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 22%);
+  animation: import-dialog-in 150ms ease-out;
+}
+
+@keyframes import-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.import-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 64px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.import-dialog-header > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+
+.import-dialog-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  color: var(--assistant);
+  background: color-mix(in srgb, var(--assistant) 12%, transparent);
+}
+
+.import-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.import-dialog-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.import-dialog-close:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.import-form {
+  display: grid;
+  padding: 20px;
+}
+
+.import-form > label {
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.import-url-field {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  height: 44px;
+  gap: 7px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--page);
+}
+
+.import-url-field:focus-within {
+  border-color: var(--assistant);
+  box-shadow: 0 0 0 1px var(--assistant);
+}
+
+.import-url-field input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  background: transparent;
+  font-size: 13px;
+}
+
+.import-url-field input::placeholder {
+  color: var(--faint);
+}
+
+.import-error {
+  min-height: 19px;
+  margin: 6px 0 12px;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.import-error.visible {
+  color: var(--danger);
+}
+
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.secondary-button,
+.import-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  gap: 7px;
+  padding: 0 14px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.secondary-button {
+  border: 1px solid var(--border);
+  background: transparent;
+}
+
+.secondary-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.import-submit {
+  min-width: 88px;
+  color: var(--primary-text);
+  background: var(--primary);
+}
+
+.import-submit:disabled,
+.secondary-button:disabled,
+.import-dialog-close:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.import-spinner {
+  animation: import-spin 800ms linear infinite;
+}
+
+@keyframes import-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .sidebar-backdrop,
 .mobile-only {
   display: none;
@@ -1321,6 +1523,19 @@ input:focus-visible {
     width: 36px;
     padding: 0;
     justify-content: center;
+  }
+
+  .import-layer {
+    align-items: flex-end;
+    padding: 10px;
+  }
+
+  .import-dialog {
+    width: 100%;
+  }
+
+  .import-form {
+    padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0));
   }
 
   .model-picker > button {

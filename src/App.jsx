@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ChatHeader from './components/ChatHeader';
 import Composer from './components/Composer';
 import ConversationOutline from './components/ConversationOutline';
+import ImportDialog from './components/ImportDialog';
 import Message from './components/Message';
 import Sidebar from './components/Sidebar';
 import Welcome from './components/Welcome';
@@ -28,11 +29,13 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [activeQuestionId, setActiveQuestionId] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || 'light');
   const abortRef = useRef(null);
   const scrollerRef = useRef(null);
   const autoFollowRef = useRef(true);
+  const closeImportDialog = useCallback(() => setImportDialogOpen(false), []);
 
   const activeConversation = conversations.find((item) => item.id === activeId) ?? null;
   const messages = activeConversation?.messages ?? [];
@@ -257,6 +260,57 @@ export default function App() {
     setConversations((current) => current.filter((conversation) => conversation.id !== id));
   };
 
+  const importConversation = async (url) => {
+    const response = await fetch('/api/import/chatgpt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(payload?.error || '导入失败，请稍后重试。');
+    if (!Array.isArray(payload?.messages) || payload.messages.length === 0) {
+      throw new Error('分享页面没有包含可导入的消息。');
+    }
+
+    const now = Date.now();
+    const conversationId = createId('chat');
+    const importedMessages = payload.messages
+      .filter(
+        (message) =>
+          ['user', 'assistant'].includes(message?.role) &&
+          typeof message?.content === 'string' &&
+          message.content.trim(),
+      )
+      .map((message) => ({
+        id: createId(message.role),
+        role: message.role,
+        content: message.content.trim(),
+      }));
+    if (importedMessages.length === 0) throw new Error('分享页面没有包含可导入的文字消息。');
+
+    abortRef.current?.abort();
+    autoFollowRef.current = true;
+    setGenerating(false);
+    setConversations((current) => [
+      {
+        id: conversationId,
+        title: payload.title || makeTitle(importedMessages[0].content),
+        createdAt: Number.isFinite(payload.createdAt) ? payload.createdAt : now,
+        updatedAt: now,
+        importedAt: now,
+        sourceUrl: payload.sourceUrl,
+        model: DEFAULT_MODEL,
+        reasoningEffort: DEFAULT_REASONING_EFFORT,
+        messages: importedMessages,
+      },
+      ...current,
+    ]);
+    setActiveId(conversationId);
+    setActiveQuestionId(importedMessages.find((message) => message.role === 'user')?.id ?? null);
+    setOutlineOpen(false);
+    setSidebarOpen(false);
+  };
+
   const jumpToQuestion = (questionId) => {
     const message = document.getElementById(`message-${questionId}`);
     const scroller = scrollerRef.current;
@@ -309,6 +363,10 @@ export default function App() {
         onClose={() => setSidebarOpen(false)}
         onCollapse={() => setSidebarCollapsed(true)}
         onNew={startNew}
+        onImport={() => {
+          setImportDialogOpen(true);
+          setSidebarOpen(false);
+        }}
         onSelect={selectConversation}
         onSearchToggle={() => setSearchOpen((value) => !value)}
         onRename={(id, title) =>
@@ -326,11 +384,12 @@ export default function App() {
         <ChatHeader
           activeModel={activeModel}
           activeReasoningEffort={activeReasoningEffort}
+          sourceUrl={activeConversation?.sourceUrl}
           modelMenuOpen={modelMenuOpen}
           sidebarCollapsed={sidebarCollapsed}
           onOpenSidebar={() => setSidebarOpen(true)}
           onExpandSidebar={() => setSidebarCollapsed(false)}
-          onToggleModelMenu={() => setModelMenuOpen((value) => !value)}
+          onModelMenuOpenChange={setModelMenuOpen}
           onModelChange={changeModel}
           onReasoningEffortChange={changeReasoningEffort}
           onStartNew={startNew}
@@ -373,6 +432,12 @@ export default function App() {
           generating={generating}
         />
       </main>
+
+      <ImportDialog
+        open={importDialogOpen}
+        onClose={closeImportDialog}
+        onImport={importConversation}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ChatGptImportError, fetchSharedConversation } from './chatgpt-import.js';
 import {
   createResponsesBody,
   createResponsesUrl,
@@ -31,6 +32,20 @@ app.get('/api/health', (_request, response) => {
     models: SUPPORTED_MODELS,
     reasoningEfforts: REASONING_EFFORTS,
   });
+});
+
+app.post('/api/import/chatgpt', async (request, response) => {
+  try {
+    const conversation = await fetchSharedConversation(request.body?.url);
+    response.json(conversation);
+  } catch (error) {
+    if (error instanceof ChatGptImportError) {
+      return response.status(error.status).json({ error: error.message, code: error.code });
+    }
+
+    console.error('ChatGPT share import failed:', error);
+    return response.status(500).json({ error: '导入会话时发生未知错误。' });
+  }
 });
 
 app.post('/api/chat', async (request, response) => {
@@ -171,6 +186,9 @@ if (process.env.NODE_ENV === 'production') {
   });
 }
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`ChatGPT Web API listening on http://localhost:${port}`);
 });
+server.ref();
+
+export { app, server };
