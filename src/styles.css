@@ -871,6 +871,8 @@ input:focus-visible {
   display: flex;
   width: 100%;
   margin-bottom: 30px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
   scroll-margin-top: 24px;
 }
 

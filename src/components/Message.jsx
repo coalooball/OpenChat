@@ -1,16 +1,12 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, ChevronLeft, ChevronRight, Clipboard, RotateCcw } from 'lucide-react';
 import AppLogo from './AppLogo';
 
-export default function Message({
-  message,
-  generating,
-  interactionDisabled,
-  onRegenerate,
-  onVariantChange,
-}) {
+const markdownPlugins = [remarkGfm];
+
+function Message({ message, generating, interactionDisabled, onRegenerate, onVariantChange }) {
   const [copied, setCopied] = useState(false);
   const variants = message.variants ?? [];
   const variantIndex = variants.findIndex((variant) => variant.id === message.activeVariantId);
@@ -34,7 +30,7 @@ export default function Message({
       <AppLogo small />
       <div className="assistant-content">
         {message.content ? (
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={markdownPlugins}>{message.content}</ReactMarkdown>
         ) : (
           <span className="thinking" aria-label="正在思考">
             <i />
@@ -84,3 +80,5 @@ export default function Message({
     </article>
   );
 }
+
+export default memo(Message);

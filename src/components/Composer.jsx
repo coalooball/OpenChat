@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, FileText, Mic, Paperclip, Square, X } from 'lucide-react';
 
 export default function Composer({
-  value,
-  onChange,
   onSend,
   onStop,
   generating,
   contextNotice,
   onDismissContextNotice,
+  resetKey,
 }) {
   const textareaRef = useRef(null);
   const fileRef = useRef(null);
+  const [value, setValue] = useState('');
   const [attachment, setAttachment] = useState(null);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef(null);
@@ -23,9 +23,15 @@ export default function Composer({
     textarea.style.height = `${Math.min(textarea.scrollHeight, 180)}px`;
   }, [value]);
 
+  useEffect(() => {
+    setValue('');
+    setAttachment(null);
+  }, [resetKey]);
+
   const submit = () => {
     if (!value.trim() || generating) return;
     onSend(value.trim());
+    setValue('');
     setAttachment(null);
   };
 
@@ -46,7 +52,7 @@ export default function Composer({
     recognition.interimResults = false;
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript;
-      onChange(value ? `${value} ${transcript}` : transcript);
+      setValue((current) => (current ? `${current} ${transcript}` : transcript));
     };
     recognition.onend = () => setListening(false);
     recognitionRef.current = recognition;
@@ -80,7 +86,7 @@ export default function Composer({
           rows={1}
           placeholder="给 ChatGPT 发送消息"
           aria-label="消息内容"
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();

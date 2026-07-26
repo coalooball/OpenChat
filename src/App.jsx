@@ -31,7 +31,7 @@ export default function App() {
   const initialState = useMemo(loadState, []);
   const [conversations, setConversations] = useState(initialState.conversations);
   const [activeId, setActiveId] = useState(initialState.activeId);
-  const [input, setInput] = useState('');
+  const [composerResetKey, setComposerResetKey] = useState(0);
   const [draftModel, setDraftModel] = useState(DEFAULT_MODEL);
   const [draftReasoningEffort, setDraftReasoningEffort] = useState(DEFAULT_REASONING_EFFORT);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -56,6 +56,7 @@ export default function App() {
   const persistenceQueueRef = useRef(Promise.resolve());
   const persistenceTimerRef = useRef(null);
   const latestConversationsRef = useRef(conversations);
+  const latestActiveIdRef = useRef(activeId);
   const closeImportDialog = useCallback(() => setImportDialogOpen(false), []);
 
   const activeConversation = conversations.find((item) => item.id === activeId) ?? null;
@@ -68,10 +69,6 @@ export default function App() {
     [messages],
   );
   const questionIds = questions.map((question) => question.id).join('|');
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ conversations, activeId }));
-  }, [conversations, activeId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -109,6 +106,7 @@ export default function App() {
 
   useEffect(() => {
     latestConversationsRef.current = conversations;
+    latestActiveIdRef.current = activeId;
     if (!persistenceReady) return undefined;
 
     if (persistenceTimerRef.current !== null) {
@@ -119,6 +117,13 @@ export default function App() {
     persistenceTimerRef.current = window.setTimeout(
       () => {
         persistenceTimerRef.current = null;
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            conversations: latestConversationsRef.current,
+            activeId: latestActiveIdRef.current,
+          }),
+        );
         persistenceQueueRef.current = persistenceQueueRef.current
           .catch(() => undefined)
           .then(() => persistConversations(latestConversationsRef.current))
@@ -130,7 +135,7 @@ export default function App() {
     );
 
     return undefined;
-  }, [conversations, generating, persistenceReady]);
+  }, [activeId, conversations, generating, persistenceReady]);
 
   useEffect(
     () => () => {
@@ -202,13 +207,13 @@ export default function App() {
     // The question IDs are the stable dependency for scroll targets during streaming updates.
   }, [activeId, questionIds]);
 
-  const updateConversation = (id, updater) => {
+  const updateConversation = useCallback((id, updater) => {
     setConversations((current) =>
       current.map((conversation) =>
         conversation.id === id ? { ...updater(conversation), updatedAt: Date.now() } : conversation,
       ),
     );
-  };
+  }, []);
 
   const compactHistory = async (conversation, history, force) => {
     const compactedMessageCount = getCompactedMessageCount(conversation, history);
@@ -397,7 +402,6 @@ export default function App() {
   const sendMessage = async (text) => {
     if (!text.trim() || generating || compacting) return;
     if (text.trim().toLowerCase() === '/compact') {
-      setInput('');
       await compactActiveConversation();
       return;
     }
@@ -436,7 +440,6 @@ export default function App() {
       setActiveId(conversationId);
     }
 
-    setInput('');
     setSidebarOpen(false);
     if (activeConversation) {
       setCompacting(true);
@@ -459,62 +462,68 @@ export default function App() {
     streamReply(conversationId, history, requestModel, requestReasoningEffort, null, contextState);
   };
 
-  const regenerate = (assistantId) => {
-    if (!activeConversation || generating || compacting) return;
-    const assistantIndex = activeConversation.messages.findIndex(
-      (message) => message.id === assistantId && message.role === 'assistant',
-    );
-    if (assistantIndex < 1 || activeConversation.messages[assistantIndex - 1].role !== 'user')
-      return;
+  const regenerate = useCallback(
+    (assistantId) => {
+      if (!activeConversation || generating || compacting) return;
+      const assistantIndex = activeConversation.messages.findIndex(
+        (message) => message.id === assistantId && message.role === 'assistant',
+      );
+      if (assistantIndex < 1 || activeConversation.messages[assistantIndex - 1].role !== 'user')
+        return;
 
-    const history = activeConversation.messages.slice(0, assistantIndex);
-    const compactedMessageCount = getCompactedMessageCount(activeConversation);
-    const contextState =
-      assistantIndex <= compactedMessageCount
-        ? { contextSummary: null, compactedMessageCount: 0 }
-        : activeConversation;
-    if (assistantIndex <= compactedMessageCount) {
+      const history = activeConversation.messages.slice(0, assistantIndex);
+      const compactedMessageCount = getCompactedMessageCount(activeConversation);
+      const contextState =
+        assistantIndex <= compactedMessageCount
+          ? { contextSummary: null, compactedMessageCount: 0 }
+          : activeConversation;
+      if (assistantIndex <= compactedMessageCount) {
+        updateConversation(activeConversation.id, (conversation) => ({
+          ...conversation,
+          contextSummary: null,
+          compactedMessageCount: 0,
+          compactedAt: null,
+        }));
+        setContextNotice('旧回答已重新生成，先前摘要已失效。');
+      }
+      autoFollowRef.current = false;
+      streamReply(
+        activeConversation.id,
+        history,
+        activeModel,
+        activeReasoningEffort,
+        assistantId,
+        contextState,
+      );
+    },
+    [activeConversation, activeModel, activeReasoningEffort, compacting, generating],
+  );
+
+  const selectResponseVariant = useCallback(
+    (assistantId, variantId) => {
+      if (!activeConversation || generating || compacting) return;
+      const assistantIndex = activeConversation.messages.findIndex(
+        (message) => message.id === assistantId && message.role === 'assistant',
+      );
+      const invalidatesSummary =
+        assistantIndex >= 0 && assistantIndex < getCompactedMessageCount(activeConversation);
       updateConversation(activeConversation.id, (conversation) => ({
         ...conversation,
-        contextSummary: null,
-        compactedMessageCount: 0,
-        compactedAt: null,
+        ...(invalidatesSummary
+          ? { contextSummary: null, compactedMessageCount: 0, compactedAt: null }
+          : {}),
+        messages: conversation.messages.map((message) => {
+          if (message.id !== assistantId || message.role !== 'assistant') return message;
+          const variant = message.variants.find((item) => item.id === variantId);
+          return variant
+            ? { ...message, content: variant.content, activeVariantId: variant.id }
+            : message;
+        }),
       }));
-      setContextNotice('旧回答已重新生成，先前摘要已失效。');
-    }
-    autoFollowRef.current = false;
-    streamReply(
-      activeConversation.id,
-      history,
-      activeModel,
-      activeReasoningEffort,
-      assistantId,
-      contextState,
-    );
-  };
-
-  const selectResponseVariant = (assistantId, variantId) => {
-    if (!activeConversation || generating || compacting) return;
-    const assistantIndex = activeConversation.messages.findIndex(
-      (message) => message.id === assistantId && message.role === 'assistant',
-    );
-    const invalidatesSummary =
-      assistantIndex >= 0 && assistantIndex < getCompactedMessageCount(activeConversation);
-    updateConversation(activeConversation.id, (conversation) => ({
-      ...conversation,
-      ...(invalidatesSummary
-        ? { contextSummary: null, compactedMessageCount: 0, compactedAt: null }
-        : {}),
-      messages: conversation.messages.map((message) => {
-        if (message.id !== assistantId || message.role !== 'assistant') return message;
-        const variant = message.variants.find((item) => item.id === variantId);
-        return variant
-          ? { ...message, content: variant.content, activeVariantId: variant.id }
-          : message;
-      }),
-    }));
-    if (invalidatesSummary) setContextNotice('旧回答分支已更改，先前摘要已失效。');
-  };
+      if (invalidatesSummary) setContextNotice('旧回答分支已更改，先前摘要已失效。');
+    },
+    [activeConversation, compacting, generating, updateConversation],
+  );
 
   const startNew = () => {
     abortRef.current?.abort();
@@ -527,7 +536,7 @@ export default function App() {
     setOutlineOpen(false);
     setCompactMenuOpen(false);
     setContextNotice('');
-    setInput('');
+    setComposerResetKey((value) => value + 1);
     setDraftModel(DEFAULT_MODEL);
     setDraftReasoningEffort(DEFAULT_REASONING_EFFORT);
     setSidebarOpen(false);
@@ -542,6 +551,7 @@ export default function App() {
     setOutlineOpen(false);
     setCompactMenuOpen(false);
     setContextNotice('');
+    setComposerResetKey((value) => value + 1);
     setSidebarOpen(false);
   };
 
@@ -614,6 +624,7 @@ export default function App() {
       ...current,
     ]);
     setActiveId(conversationId);
+    setComposerResetKey((value) => value + 1);
     setActiveQuestionId(importedMessages.find((message) => message.role === 'user')?.id ?? null);
     setOutlineOpen(false);
     setSidebarOpen(false);
@@ -752,8 +763,6 @@ export default function App() {
         />
 
         <Composer
-          value={input}
-          onChange={setInput}
           onSend={sendMessage}
           onStop={() => {
             abortRef.current?.abort();
@@ -762,6 +771,7 @@ export default function App() {
           generating={generating || compacting}
           contextNotice={contextNotice}
           onDismissContextNotice={() => setContextNotice('')}
+          resetKey={composerResetKey}
         />
       </main>
 
