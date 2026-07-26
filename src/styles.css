@@ -1115,14 +1115,50 @@ input:focus-visible {
   margin: 5px 0;
 }
 
-.assistant-content pre {
+.code-block {
   max-width: 100%;
   margin: 14px 0;
-  overflow-x: auto;
+  overflow: hidden;
   border: 1px solid var(--border-soft);
   border-radius: 8px;
   background: #171717;
   color: #f2f2f2;
+}
+
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+  background: #202020;
+  color: #b7b7b7;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.code-block-header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: #d6d6d6;
+  background: transparent;
+}
+
+.code-block-header button:hover {
+  color: #ffffff;
+  background: rgb(255 255 255 / 10%);
+}
+
+.assistant-content pre {
+  max-width: 100%;
+  margin: 0;
+  overflow-x: auto;
 }
 
 .assistant-content pre code {
@@ -1131,6 +1167,45 @@ input:focus-visible {
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
   font-size: 13px;
   line-height: 1.55;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-name,
+.hljs-tag {
+  color: #ff7b72;
+}
+
+.hljs-string,
+.hljs-title,
+.hljs-section,
+.hljs-attribute,
+.hljs-literal,
+.hljs-template-tag,
+.hljs-template-variable,
+.hljs-type,
+.hljs-addition {
+  color: #a5d6ff;
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-deletion {
+  color: #8b949e;
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable {
+  color: #79c0ff;
+}
+
+.hljs-function,
+.hljs-params,
+.hljs-meta {
+  color: #d2a8ff;
 }
 
 .assistant-content :not(pre) > code {

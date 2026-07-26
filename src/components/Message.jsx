@@ -1,10 +1,57 @@
 import { memo, useState } from 'react';
+import hljs from 'highlight.js/lib/common';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, ChevronLeft, ChevronRight, Clipboard, RotateCcw } from 'lucide-react';
 import AppLogo from './AppLogo';
 
 const markdownPlugins = [remarkGfm];
+const markdownComponents = {
+  pre({ children }) {
+    return children;
+  },
+  code({ children, className }) {
+    const rawCode = String(children).replace(/\n$/, '');
+    const languageMatch = /language-(\w+)/.exec(className ?? '');
+    const language = languageMatch?.[1]?.toLowerCase();
+    const isCodeBlock = Boolean(className);
+
+    if (!isCodeBlock) return <code className={className}>{children}</code>;
+
+    return <CodeBlock code={rawCode} language={language} />;
+  },
+};
+
+function CodeBlock({ code, language }) {
+  const [copied, setCopied] = useState(false);
+  const knownLanguage = language && hljs.getLanguage(language) ? language : null;
+  const highlightedCode = knownLanguage
+    ? hljs.highlight(code, { language: knownLanguage, ignoreIllegals: true }).value
+    : hljs.highlightAuto(code).value;
+
+  const copyCode = async () => {
+    await navigator.clipboard.writeText(code);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <div className="code-block">
+      <div className="code-block-header">
+        <span>{knownLanguage ?? language ?? 'text'}</span>
+        <button onClick={copyCode} title="复制代码" aria-label="复制代码">
+          {copied ? <Check size={14} /> : <Clipboard size={14} />}
+        </button>
+      </div>
+      <pre>
+        <code
+          className={knownLanguage ? `language-${knownLanguage} hljs` : 'hljs'}
+          dangerouslySetInnerHTML={{ __html: highlightedCode }}
+        />
+      </pre>
+    </div>
+  );
+}
 
 function Message({ message, generating, interactionDisabled, onRegenerate, onVariantChange }) {
   const [copied, setCopied] = useState(false);
@@ -30,7 +77,9 @@ function Message({ message, generating, interactionDisabled, onRegenerate, onVar
       <AppLogo small />
       <div className="assistant-content">
         {message.content ? (
-          <ReactMarkdown remarkPlugins={markdownPlugins}>{message.content}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents}>
+            {message.content}
+          </ReactMarkdown>
         ) : (
           <span className="thinking" aria-label="正在思考">
             <i />
