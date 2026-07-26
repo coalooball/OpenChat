@@ -8,8 +8,6 @@ import {
   createConversationStore,
 } from './database.js';
 import {
-  createResponsesBody,
-  createResponsesUrl,
   extractResponseText,
   extractTextDelta,
   isSupportedModel,
@@ -19,6 +17,7 @@ import {
   splitSseEvents,
   SUPPORTED_MODELS,
 } from './provider.js';
+import { requestResponses } from './responses-client.js';
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
@@ -120,14 +119,12 @@ app.post('/api/chat', async (request, response) => {
 
   let upstream;
   try {
-    upstream = await fetch(createResponsesUrl(process.env.OPENAI_BASE_URL), {
-      method: 'POST',
-      headers: {
-        Accept: 'text/event-stream',
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(createResponsesBody(validMessages, model, reasoningEffort)),
+    upstream = await requestResponses({
+      apiKey,
+      baseUrl: process.env.OPENAI_BASE_URL,
+      messages: validMessages,
+      model,
+      reasoningEffort,
       signal: controller.signal,
     });
   } catch (error) {

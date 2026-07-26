@@ -1,4 +1,3 @@
-export const DEFAULT_BASE_URL = 'https://code.nextcloud.games';
 export const SUPPORTED_MODELS = Object.freeze([
   'gpt-5.6-sol',
   'gpt-5.6-terra',
@@ -6,32 +5,6 @@ export const SUPPORTED_MODELS = Object.freeze([
   'gpt-5.5',
 ]);
 export const REASONING_EFFORTS = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
-
-export function createResponsesUrl(baseUrl = DEFAULT_BASE_URL) {
-  const url = new URL(baseUrl);
-  const currentPath = url.pathname.replace(/\/+$/, '');
-  const apiPath = currentPath.endsWith('/v1') ? currentPath : `${currentPath}/v1`;
-  url.pathname = `${apiPath}/responses`;
-  url.search = '';
-  url.hash = '';
-  return url.toString();
-}
-
-export function createResponsesBody(messages, requestedModel, reasoningEffort) {
-  if (!isSupportedModel(requestedModel)) {
-    throw new TypeError(`Unsupported model: ${requestedModel ?? 'missing'}`);
-  }
-  if (!isSupportedReasoningEffort(requestedModel, reasoningEffort)) {
-    throw new TypeError(`Unsupported reasoning effort: ${reasoningEffort ?? 'missing'}`);
-  }
-
-  return {
-    model: requestedModel,
-    reasoning: { effort: reasoningEffort },
-    input: messages.map(({ role, content }) => ({ role, content })),
-    stream: true,
-  };
-}
 
 export function isSupportedModel(model) {
   return typeof model === 'string' && SUPPORTED_MODELS.includes(model);

@@ -1,7 +1,7 @@
 # OpenChat
 
 一个基于 React、Vite 和 Express 的 ChatGPT 风格对话页面，服务端通过 OpenAI
-Responses API 兼容接口提供流式回复。
+Codex Responses API 兼容接口提供流式回复。
 
 ## 环境要求
 
@@ -39,8 +39,8 @@ PORT=3001
 ```
 
 - `OPENAI_API_KEY`：必填，用于请求模型服务。
-- `OPENAI_BASE_URL`：OpenAI Responses API 兼容服务地址。服务端会请求其
-  `/v1/responses` 接口。
+- `OPENAI_BASE_URL`：Codex Responses API 兼容服务地址。服务端会按照
+  `server/responses-client.js` 中的内置模板构建请求，并请求 `/responses` 接口。
 - `PORT`：Express 服务端口，默认值为 `3001`。
 
 如果导入 ChatGPT 分享链接需要代理，可以另外设置 `HTTPS_PROXY` 或
